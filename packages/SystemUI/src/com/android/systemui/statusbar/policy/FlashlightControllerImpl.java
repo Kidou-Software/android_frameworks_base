@@ -60,6 +60,23 @@ public class FlashlightControllerImpl implements FlashlightController {
     private String mCameraId;
     private boolean mTorchAvailable;
 
+    /* J5 : commande directe de la LED (pas besoin d'ouvrir la camera -> instantane, sans clic du capteur).
+     * SystemUI met sys.fr.torche=1/0, init ecrit dans le noeud sysfs. */
+    private static final String SYSFS_TORCHE = "/sys/class/camera/flash/rear_flash";
+    private final boolean mSysfs = new java.io.File(SYSFS_TORCHE).exists();
+    /** torche allumee par la camera (HAL), ex. geste du bouton power */
+    private boolean mHalTorch;
+
+    private static boolean ecrireTorche(boolean on) {
+        try {
+            android.os.SystemProperties.set("sys.fr.torche", on ? "1" : "0");
+            return true;
+        } catch (Exception e) {
+            Log.e(TAG, "torche", e);
+            return false;
+        }
+    }
+
     public FlashlightControllerImpl(Context context) {
         mContext = context;
         mCameraManager = (CameraManager) mContext.getSystemService(Context.CAMERA_SERVICE);
@@ -87,7 +104,12 @@ public class FlashlightControllerImpl implements FlashlightController {
             if (mCameraId == null) return;
             if (mFlashlightEnabled != enabled) {
                 mFlashlightEnabled = enabled;
-                try {
+                if (mSysfs && (enabled || !mHalTorch)) {
+                    if (!ecrireTorche(enabled)) {
+                        mFlashlightEnabled = false;
+                        pendingError = true;
+                    }
+                } else try {
                     mCameraManager.setTorchMode(mCameraId, enabled);
                 } catch (CameraAccessException e) {
                     Log.e(TAG, "Couldn't set torch mode", e);
@@ -205,6 +227,16 @@ public class FlashlightControllerImpl implements FlashlightController {
         @Override
         public void onTorchModeUnavailable(String cameraId) {
             if (TextUtils.equals(cameraId, mCameraId)) {
+                // une appli ouvre la camera : on eteint la LED pilotee en direct
+                boolean eteindre;
+                synchronized (FlashlightControllerImpl.this) {
+                    eteindre = mSysfs && mFlashlightEnabled && !mHalTorch;
+                    if (eteindre) {
+                        ecrireTorche(false);
+                        mFlashlightEnabled = false;
+                    }
+                }
+                if (eteindre) dispatchModeChanged(false);
                 setCameraAvailable(false);
             }
         }
@@ -212,7 +244,14 @@ public class FlashlightControllerImpl implements FlashlightController {
         @Override
         public void onTorchModeChanged(String cameraId, boolean enabled) {
             if (TextUtils.equals(cameraId, mCameraId)) {
+                boolean avant;
+                synchronized (FlashlightControllerImpl.this) {
+                    avant = mHalTorch;
+                    mHalTorch = enabled;
+                }
                 setCameraAvailable(true);
+                // la HAL dit "eteinte" alors que c'est la LED directe qui est allumee : ne pas ecraser
+                if (mSysfs && !enabled && !avant) return;
                 setTorchMode(enabled);
             }
         }

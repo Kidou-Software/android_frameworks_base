@@ -50,18 +50,14 @@ public class BrightnessUtils {
      * @param max The maximum acceptable value for the setting.
      * @return The corresponding setting value.
      */
-    public static final int convertGammaToLinear(int val, int min, int max) {
-        final float normalizedVal = MathUtils.norm(0, GAMMA_SPACE_MAX, val);
-        final float ret;
-        if (normalizedVal <= R) {
-            ret = MathUtils.sq(normalizedVal / R);
-        } else {
-            ret = MathUtils.exp((normalizedVal - C) / A) + B;
-        }
+    /* J5 (dalle AMOLED, pilote deja calibre en candela 5..360 cd/m2) : courbe douce
+     * proche de Samsung au lieu de la courbe HLG d'AOSP (50 % du curseur = 7 % de lumiere). */
+    private static final float COURBE_J5 = 1.2f;
 
-        // HLG is normalized to the range [0, 12], so we need to re-normalize to the range [0, 1]
-        // in order to derive the correct setting value.
-        return Math.round(MathUtils.lerp(min, max, ret / 12));
+    public static final int convertGammaToLinear(int val, int min, int max) {
+        final float normalizedVal = MathUtils.constrain(MathUtils.norm(0, GAMMA_SPACE_MAX, val), 0f, 1f);
+        final float ret = (float) Math.pow(normalizedVal, COURBE_J5);
+        return Math.round(MathUtils.lerp(min, max, ret));
     }
 
     /**
@@ -87,15 +83,8 @@ public class BrightnessUtils {
      * @return The corresponding slider value
      */
     public static final int convertLinearToGamma(int val, int min, int max) {
-        // For some reason, HLG normalizes to the range [0, 12] rather than [0, 1]
-        final float normalizedVal = MathUtils.norm(min, max, val) * 12;
-        final float ret;
-        if (normalizedVal <= 1f) {
-            ret = MathUtils.sqrt(normalizedVal) * R;
-        } else {
-            ret = A * MathUtils.log(normalizedVal - B) + C;
-        }
-
+        final float normalizedVal = MathUtils.constrain(MathUtils.norm(min, max, val), 0f, 1f);
+        final float ret = (float) Math.pow(normalizedVal, 1f / COURBE_J5);
         return Math.round(MathUtils.lerp(0, GAMMA_SPACE_MAX, ret));
     }
 }

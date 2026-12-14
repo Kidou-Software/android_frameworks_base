@@ -185,6 +185,8 @@ public class BatteryControllerImpl extends BroadcastReceiver implements BatteryC
     }
 
     private void setPowerSave(boolean powerSave) {
+        // J5 : profil noyau "eco" quand l'economiseur de batterie est actif (applique par init)
+        android.os.SystemProperties.set("sys.fr.eco", powerSave ? "1" : "0");
         if (powerSave == mPowerSave) return;
         mPowerSave = powerSave;
 
